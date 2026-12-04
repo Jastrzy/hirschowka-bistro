@@ -565,6 +565,9 @@ requestWakeLock();
         <span id="fb-conn-dot" style="width:7px;height:7px;border-radius:50%;background:#D97706;flex-shrink:0;"></span>
         <span id="fb-conn-txt">Łączenie…</span>
       </div>
+      <button class="status-pill sp-closed" id="del-paused-pill" style="display:none;" title="Dostawy są wstrzymane — kliknij, aby przejść do stref dostaw" onclick="go('strefy',document.querySelector('.ni[onclick*=strefy]'))">
+        <span class="sdot"></span><span>⛔ Dostawy wstrzymane</span>
+      </button>
       <button class="status-pill sp-open" id="sp-btn" onclick="toggleStatusManual()">
         <span class="sdot"></span><span id="sp-txt">Restauracja otwarta</span>
       </button>
@@ -944,6 +947,17 @@ requestWakeLock();
     <div class="page" id="page-strefy">
       <div class="sect-hdr"><h2>Obszary dostaw</h2></div>
 
+      <!-- Wstrzymanie WSZYSTKICH dostaw (np. oblodzenie) — zapis od razu -->
+      <div class="card card-pad" id="delivery-pause-card" style="margin-bottom:14px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:220px;">
+            <h3 style="font-size:15px;font-weight:700;margin-bottom:4px;" id="delivery-pause-title">🛵 Dostawy działają</h3>
+            <p style="font-size:13px;color:var(--muted);line-height:1.5;" id="delivery-pause-desc">Dostawy działają według stref poniżej.</p>
+          </div>
+          <button class="btn bsm" id="delivery-pause-btn" onclick="toggleDeliveryPause()" style="font-weight:700;">⛔ Wstrzymaj wszystkie dostawy</button>
+        </div>
+      </div>
+
 
 
       <!-- Edycja stref -->
@@ -962,6 +976,11 @@ requestWakeLock();
           </div>
         </div>
         <button class="btn bo bsm" style="margin-bottom:14px;" onclick="saveGeoSettings()">💾 Zapisz klucz API / adres restauracji</button>
+        <div id="zones-remote-notice" style="display:none;margin-bottom:12px;padding:10px 12px;border-radius:var(--r);background:#FEF3C7;color:#92400E;font-size:13px;line-height:1.5;">
+          ⚠️ Strefy zostały zmienione na innym urządzeniu, a tutaj masz niezapisane zmiany.
+          <button class="btn bo bsm" style="margin-left:6px;" onclick="loadRemoteZones()">Wczytaj aktualne z serwera</button>
+          albo kliknij „Zapisz ustawienia stref”, żeby zapisać swoje.
+        </div>
         <div id="zones-editor"></div>
         <button class="btn bp bsm" style="margin-top:12px;" onclick="saveZonesSettings()">💾 Zapisz ustawienia stref</button>
       </div>
@@ -3372,6 +3391,7 @@ const REST_LAT = 50.3050; // Hirschówka Mielec
 const REST_LNG = 21.4290;
 
 function renderZones(){
+  renderDeliveryPause();
   renderZonesEditor();
   if(typeof loadDriversForm==='function') loadDriversForm();
 }
@@ -3383,27 +3403,27 @@ function renderZonesEditor(){
       <div>
         <div style="font-size:11px;font-weight:600;color:var(--muted);margin-bottom:3px;">Zasięg (km)</div>
         <input type="number" value="${z.km}" min="0.5" max="50" step="0.5"
-          oninput="deliveryZones[${i}].km=parseFloat(this.value)||0"
+          oninput="deliveryZones[${i}].km=parseFloat(this.value)||0;markZonesDirty()"
           style="width:100%;padding:8px 10px;border:1px solid var(--border2);border-radius:var(--r);font-size:14px;font-family:'Inter',sans-serif;background:var(--card);color:var(--text);">
       </div>
       <div>
         <div style="font-size:11px;font-weight:600;color:var(--muted);margin-bottom:3px;">Cena dostawy (zł)</div>
         <input type="number" value="${z.cost}" min="0" step="0.5"
-          oninput="deliveryZones[${i}].cost=parseFloat(this.value)||0"
+          oninput="deliveryZones[${i}].cost=parseFloat(this.value)||0;markZonesDirty()"
           style="width:100%;padding:8px 10px;border:1px solid var(--border2);border-radius:var(--r);font-size:14px;font-family:'Inter',sans-serif;background:var(--card);color:var(--text);">
       </div>
       <div>
         <div style="font-size:11px;font-weight:600;color:var(--muted);margin-bottom:3px;">Opis strefy</div>
-        <input value="${z.label}" oninput="deliveryZones[${i}].label=this.value"
+        <input value="${z.label}" oninput="deliveryZones[${i}].label=this.value;markZonesDirty()"
           style="width:100%;padding:8px 10px;border:1px solid var(--border2);border-radius:var(--r);font-size:14px;font-family:'Inter',sans-serif;background:var(--card);color:var(--text);">
       </div>
-      <button onclick="deliveryZones.splice(${i},1);renderZones()" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:18px;margin-top:18px;">🗑</button>
+      <button onclick="deliveryZones.splice(${i},1);markZonesDirty();renderZones()" style="background:none;border:none;color:var(--red);cursor:pointer;font-size:18px;margin-top:18px;">🗑</button>
     </div>
     <label style="display:flex;align-items:center;gap:6px;margin-bottom:14px;font-size:12px;color:${z.closed?'var(--rust)':'var(--muted)'};font-weight:${z.closed?'700':'400'};cursor:pointer;">
-      <input type="checkbox" ${z.closed?'checked':''} onchange="deliveryZones[${i}].closed=this.checked;renderZonesEditor()">
-      ⛔ Zawieś dostawę do tej strefy (klient zobaczy komunikat o ograniczonej dostawie zamiast ceny)
+      <input type="checkbox" ${z.closed?'checked':''} onchange="toggleZoneClosed(${i},this.checked)">
+      ⛔ Zawieś dostawę do tej strefy (zapisuje się od razu — klient zobaczy komunikat o ograniczonej dostawie zamiast ceny)
     </label>`).join('')+`
-    <button class="btn bo bsm" style="margin-top:4px;" onclick="deliveryZones.push({km:10,label:'Nowa strefa',cost:18,color:'#8b5cf6',alpha:'22'});renderZones()">+ Dodaj strefę</button>`;
+    <button class="btn bo bsm" style="margin-top:4px;" onclick="deliveryZones.push({km:10,label:'Nowa strefa',cost:18,color:'#8b5cf6',alpha:'22'});markZonesDirty();renderZones()">+ Dodaj strefę</button>`;
   // Legend
 
 }
@@ -3414,7 +3434,7 @@ function saveGeoSettings(){
   if(addr) W('rest-address', addr);
   toast('✅ Klucz API / adres restauracji zapisane ✓');
 }
-function saveZonesSettings(){
+function saveZonesSettings(silent){
   // UWAGA: celowo NIE zapisuje tu klucza API ani adresu restauracji (patrz
   // saveGeoSettings, osobny przycisk) — to pole wcześniej było odczytywane
   // i nadpisywane przy KAŻDYM zapisie stref, więc jeśli pole w przeglądarce
@@ -3423,8 +3443,80 @@ function saveZonesSettings(){
   // nadpisywał poprawny klucz w Firebase tą złą wartością — dokładnie to, co
   // się przydarzyło 22.09.2026 i zepsuło sprawdzanie adresów dla wszystkich.
   W('delivery-zones', deliveryZones);
-  toast('✅ Strefy dostaw zapisane ✓');
+  _zonesDirty=false;
+  showZonesRemoteNotice(false);
+  if(!silent) toast('✅ Strefy dostaw zapisane ✓');
 }
+
+// ── Synchronizacja stref między urządzeniami (04.12.2026) ──
+// Panel dostaje strefy z bazy na żywo (firebase-config.js → onFirebaseDeliveryZones).
+// Jeśli na tym urządzeniu są niezapisane zmiany, NIE nadpisujemy ich po cichu —
+// pokazujemy komunikat z wyborem.
+let _zonesDirty=false;
+function markZonesDirty(){ _zonesDirty=true; }
+function showZonesRemoteNotice(show){
+  const el=document.getElementById('zones-remote-notice');
+  if(el) el.style.display=show?'block':'none';
+}
+window.onFirebaseDeliveryZones=function(arr){
+  if(!Array.isArray(arr)||!arr.length) return;
+  if(JSON.stringify(arr)===JSON.stringify(deliveryZones)){ showZonesRemoteNotice(false); return; }
+  if(_zonesDirty){ showZonesRemoteNotice(true); return; }
+  deliveryZones=arr;
+  try{ renderZonesEditor(); }catch(e){}
+  console.log('[FB] Strefy dostaw odświeżone z serwera ✓');
+};
+function loadRemoteZones(){
+  const fresh=S('delivery-zones');
+  if(Array.isArray(fresh)&&fresh.length) deliveryZones=fresh;
+  _zonesDirty=false;
+  showZonesRemoteNotice(false);
+  renderZonesEditor();
+  toast('✅ Wczytano aktualne strefy z serwera');
+}
+// Zawieszenie strefy zapisuje się od razu (wcześniej trzeba było jeszcze kliknąć
+// „Zapisz ustawienia stref” — bez tego blokada była widoczna tylko na tym ekranie)
+function toggleZoneClosed(i,closed){
+  const z=deliveryZones[i];
+  if(!z) return;
+  z.closed=closed;
+  saveZonesSettings(true);
+  renderZonesEditor();
+  toast(closed?`⛔ Dostawa do strefy „${z.label||z.km+' km'}” zawieszona — zapisano ✓`:`✅ Dostawa do strefy „${z.label||z.km+' km'}” wznowiona — zapisano ✓`);
+}
+
+// ── Wstrzymanie WSZYSTKICH dostaw (klucz delivery-paused) ──
+function isDeliveryPausedPanel(){ return S('delivery-paused')===true; }
+function renderDeliveryPause(){
+  const paused=isDeliveryPausedPanel();
+  const pill=document.getElementById('del-paused-pill');
+  if(pill) pill.style.display=paused?'':'none';
+  const card=document.getElementById('delivery-pause-card');
+  if(!card) return;
+  card.style.background=paused?'var(--red-bg)':'';
+  card.style.border=paused?'2px solid var(--red)':'';
+  const t=document.getElementById('delivery-pause-title');
+  const d=document.getElementById('delivery-pause-desc');
+  const b=document.getElementById('delivery-pause-btn');
+  if(t){ t.textContent=paused?'⛔ Dostawy są WSTRZYMANE':'🛵 Dostawy działają'; t.style.color=paused?'var(--red)':''; }
+  if(d) d.textContent=paused
+    ?'Klienci na stronie nie mogą teraz zamówić dostawy — tylko odbiór z lokalu lub na miejscu. Zostaje tak, dopóki nie klikniesz „Wznów dostawy”.'
+    :'Dostawy działają według stref poniżej. Użyj tego przycisku np. przy oblodzeniu — zablokuje dostawy do wszystkich stref naraz, od razu na wszystkich urządzeniach.';
+  if(b){
+    b.textContent=paused?'✅ Wznów dostawy':'⛔ Wstrzymaj wszystkie dostawy';
+    b.className='btn bsm '+(paused?'bgreen':'bd');
+  }
+}
+function toggleDeliveryPause(){
+  const next=!isDeliveryPausedPanel();
+  W('delivery-paused', next);
+  renderDeliveryPause();
+  toast(next?'⛔ Dostawy wstrzymane — klienci mogą zamawiać tylko z odbiorem ✓':'✅ Dostawy wznowione ✓');
+}
+window.onFirebaseDeliveryPaused=function(){ try{ renderDeliveryPause(); }catch(e){} };
+// Znacznik „Dostawy wstrzymane” od razu po otwarciu panelu (stan mógł przyjść z bazy, zanim panel się wczytał)
+if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',function(){ try{ renderDeliveryPause(); }catch(e){} });
+else setTimeout(function(){ try{ renderDeliveryPause(); }catch(e){} },0);
 
 
 

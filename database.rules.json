@@ -17,6 +17,7 @@
     "rewards":                { ".read": true },
     "zones":                  { ".read": true },
     "delivery-zones":         { ".read": true },
+    "delivery-paused":        { ".read": true },
     "delivery-min-order":     { ".read": true },
     "schedule":               { ".read": true },
     "holidays":               { ".read": true },

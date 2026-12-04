@@ -1812,6 +1812,7 @@ function fmtKm(k){return String(k).replace('.',',');}
 function renderPromoZones(){
   const el=document.getElementById('promo-zones');
   if(!el)return;
+  if(isDeliveryPaused()){el.textContent='Dostawy chwilowo wstrzymane — zapraszamy po odbiór';return;}
   const zones=(getDeliveryZones()||[]).filter(z=>z&&!z.closed&&z.km).slice().sort((a,b)=>a.km-b.km);
   if(!zones.length)return;
   el.textContent=zones.map(z=>`do ${fmtKm(z.km)} km ${(parseFloat(z.cost)||0)===0?'gratis':(parseFloat(z.cost)+' zł')}`).join(' · ');
@@ -2573,7 +2574,7 @@ function renderCartSum(){
   document.getElementById('cs-sum').innerHTML=
     `<div class="csr"><span>Produkty</span><span>${rawSub.toFixed(2)} zł</span></div>`+
     (ds.discount>0?`<div class="csr" style="color:var(--green2)"><span>Zestaw dnia${ds.pairs>1?' ×'+ds.pairs:''}</span><span>-${ds.discount.toFixed(2)} zł</span></div>`:'')+
-    (delType==='dostawa'?`<div class="csr"><span>Dostawa</span><span>${dc===0?'<span style="color:var(--green2)">Bezpłatna</span>':dc.toFixed(2)+' zł'}</span></div>`:'')+
+    (delType==='dostawa'?`<div class="csr"><span>Dostawa</span><span>${rawDc===null?'<span style="color:var(--muted)">—</span>':dc===0?'<span style="color:var(--green2)">Bezpłatna</span>':dc.toFixed(2)+' zł'}</span></div>`:'')+
     (pkg>0?`<div class="csr"><span>📦 Opakowania</span><span>${pkg.toFixed(2)} zł</span></div>`:'')+
     (disc>0?`<div class="csr" style="color:var(--green2)"><span>Rabat (${appliedCoupon.code})</span><span>-${disc.toFixed(2)} zł</span></div>`:'')+
     (belowMin?`<div class="csr" style="color:var(--rust);font-weight:600;"><span colspan="2">❌ Minimalne zamówienie z dostawą: ${minOrder} zł (brakuje ${(minOrder-sub).toFixed(2)} zł)</span></div>`:'')+
@@ -2583,19 +2584,26 @@ function renderCartSum(){
   if(orderBtn) orderBtn.disabled=belowMin;
 }
 function getDeliveryZones(){return LS('delivery-zones')||DEFAULT_DELIVERY_ZONES;}
+// Przełącznik w panelu „Wstrzymaj wszystkie dostawy” (klucz delivery-paused)
+function isDeliveryPaused(){
+  const fb=window._fbData;
+  if(fb&&Object.prototype.hasOwnProperty.call(fb,'delivery-paused')) return fb['delivery-paused']===true;
+  return LS('delivery-paused')===true;
+}
+const DELIVERY_PAUSED_MSG='⛔ <strong>Dostawy są dziś wstrzymane.</strong> Prosimy zamawiać z odbiorem z lokalu.<br>📞 Pytania: <a href="tel:+48511707232" style="color:var(--brown);font-weight:700;">+48 511 707 232</a>';
 const FREE_DEL_THRESHOLD = 120; // próg darmowej dostawy w zł
+// Koszt dostawy — ZAWSZE z policzonej odległości i strefy. Gdy odległość nie jest
+// znana (adres nierozpoznany, strefa zawieszona, dostawy wstrzymane) zwraca null —
+// wcześniej podstawiało wtedy awaryjnie 6 zł (zamówienie #30049, 04.12.2026).
 function calcDel(){
-  // Darmowa dostawa od progu (ten sam próg, co pokazuje pasek w koszyku) —
-  // wcześniej pasek to pokazywał, ale nigdy nie było to egzekwowane przy liczeniu ceny
+  if(isDeliveryPaused()||window._deliveryKm==null) return null;
+  // Darmowa dostawa od progu (ten sam próg, co pokazuje pasek w koszyku)
   const sub=cartSubtotal();
   const threshold=getFreeDel();
   if(sub>=threshold) return 0;
-  if(window._deliveryKm!=null){
-    const zones=getDeliveryZones().slice().sort((a,b)=>a.km-b.km);
-    const zone=zones.find(z=>window._deliveryKm<=z.km);
-    return zone?zone.cost:null;
-  }
-  return (getDeliveryZones()[0]?.cost)||6;
+  const zones=getDeliveryZones().slice().sort((a,b)=>a.km-b.km);
+  const zone=zones.find(z=>window._deliveryKm<=z.km);
+  return zone?zone.cost:null;
 }
 // Opłata za opakowania — tylko przy dostawie i odbiorze osobistym.
 // • Danie dnia: stawki z panelu (zupa / danie główne / zestaw).
@@ -2688,7 +2696,10 @@ function validatePhone(){
 
 function selDO(type){
   delType=type;
-  if(type!=='dostawa') window._deliveryKm=null;
+  // Odległości NIE kasujemy przy zmianie na odbiór — wcześniej powrót na „Dostawa”
+  // zostawiał ją pustą (adres był już wpisany, więc nikt jej nie liczył ponownie)
+  // i cena spadała do awaryjnych 6 zł. Przy powrocie przeliczamy strefę od nowa.
+  if(type==='dostawa'){ try{ refreshZoneDisplay(); }catch(e){} }
   ['dostawa','odbior','miejsce'].forEach(t=>{
     const el=document.getElementById('do-'+t);
     if(el) el.classList.toggle('on',t===type);
@@ -2698,6 +2709,7 @@ function selDO(type){
 }
 function selPay(type){payType=type;document.querySelectorAll('.payopt').forEach(p=>{p.classList.remove('on');p.querySelector('.dor2')?.classList.remove('on');});const el=document.getElementById('pay-'+type);if(el){el.classList.add('on');el.querySelector('.dor2')?.classList.add('on');}}
 let _geoTimer=null;
+let _geoSeq=0; // numer ostatniego sprawdzania adresu — spóźniona odpowiedź Google dla starego adresu jest ignorowana
 window._deliveryKm=null; // ostatnio obliczona odległość — null gdy dostawa niedostępna (poza zasięgiem LUB strefa zawieszona)
 window._deliveryKmRaw=null; // surowa odległość, niezależna od tego czy strefa jest zawieszona — do odświeżania bez ponownego geokodowania
 window._deliveryZoneClosed=false;
@@ -2706,7 +2718,13 @@ function checkZone(){
   const street=(document.getElementById('addr-street')?.value||'').trim();
   const city=(document.getElementById('addr-city')?.value||'Mielec').trim();
   const info=document.getElementById('zone-info');
-  if(!street){info.innerHTML='📍 Podaj adres, aby poznać cenę dostawy.';window._deliveryKm=null;renderCartSum();return;}
+  // Nowy adres = stara odległość przestaje obowiązywać (wcześniej zostawała i
+  // sprawdzanie blokady mogło dotyczyć poprzednio wpisanego adresu)
+  window._deliveryKm=null;window._deliveryKmRaw=null;
+  if(!street){
+    info.innerHTML=isDeliveryPaused()?DELIVERY_PAUSED_MSG:'📍 Podaj adres, aby poznać cenę dostawy.';
+    clearTimeout(_geoTimer);_geoSeq++;renderCartSum();return;
+  }
   // Debounce — czekaj 800ms po ostatnim wpisaniu
   clearTimeout(_geoTimer);
   info.innerHTML='<span style="color:var(--muted)">⏳ Sprawdzam adres...</span>';
@@ -2714,6 +2732,7 @@ function checkZone(){
 }
 
 async function geocodeAndCheck(street,city,info){
+  const seq=++_geoSeq;
   function cleanApiKey(k){ return (k||'').toString().replace(/^"+|"+$/g,'').trim(); }
   let apiKey=cleanApiKey(LS('geo-api-key')||'');
   if(!apiKey && window._firebase && window._firebase.db){
@@ -2728,13 +2747,15 @@ async function geocodeAndCheck(street,city,info){
   }
   const query=encodeURIComponent(`${street}, ${city}, Polska`);
   try{
+    if(seq!==_geoSeq) return; // w międzyczasie wpisano inny adres
     if(!apiKey){
-      // Brak klucza — pokaż strefy bez odległości (fallback)
-      info.innerHTML='📍 Adres zapisany. Koszt dostawy zostanie ustalony przez obsługę.';
+      // Brak klucza — nie da się policzyć odległości, więc dostawy przez stronę nie przyjmujemy
+      info.innerHTML='⚠️ Nie możemy teraz sprawdzić adresu dostawy. Wybierz odbiór z lokalu lub zadzwoń: <a href="tel:+48511707232" style="color:var(--brown);font-weight:700;">+48 511 707 232</a>';
       window._deliveryKm=null;renderCartSum();return;
     }
     const res=await fetch(`https://maps.googleapis.com/maps/api/geocode/json?address=${query}&key=${apiKey}&language=pl&region=pl`);
     const data=await res.json();
+    if(seq!==_geoSeq) return; // odpowiedź dla nieaktualnego adresu
     if(data.status!=='OK'||!data.results.length){
       info.innerHTML='⚠️ Nie znaleziono adresu — sprawdź wpisany adres.';
       window._deliveryKm=null;renderCartSum();return;
@@ -2742,6 +2763,11 @@ async function geocodeAndCheck(street,city,info){
     const loc=data.results[0].geometry.location;
     const km=haversineKm(REST_LAT,REST_LNG,loc.lat,loc.lng);
     window._deliveryKmRaw=km;
+    if(isDeliveryPaused()){
+      info.innerHTML=DELIVERY_PAUSED_MSG;
+      window._deliveryKm=null;window._deliveryZoneClosed=true;
+      renderCartSum();return;
+    }
     const zones=getDeliveryZones().slice().sort((a,b)=>a.km-b.km);
     const zone=zones.find(z=>km<=z.km);
     if(zone&&zone.closed){
@@ -2761,8 +2787,9 @@ async function geocodeAndCheck(street,city,info){
     }
     renderCartSum();
   }catch(e){
+    if(seq!==_geoSeq) return;
     info.innerHTML='⚠️ Błąd sprawdzania adresu — spróbuj ponownie.';
-    window._deliveryKm=null;renderCartSum();
+    window._deliveryKm=null;window._deliveryKmRaw=null;renderCartSum();
   }
 }
 
@@ -2771,9 +2798,18 @@ async function geocodeAndCheck(street,city,info){
 // panel zmieni strefy dostaw w tle, a klient ma już wpisany adres na stronie.
 function refreshZoneDisplay(){
   try{renderPromoZones();}catch(e){}
-  if(window._deliveryKmRaw==null) return;
   const info=document.getElementById('zone-info');
   if(!info) return;
+  if(isDeliveryPaused()){
+    info.innerHTML=DELIVERY_PAUSED_MSG;
+    window._deliveryKm=null;window._deliveryZoneClosed=true;
+    renderCartSum();return;
+  }
+  if(window._deliveryKmRaw==null){
+    // Dostawy właśnie wznowiono, a adres nie był jeszcze sprawdzony — sprawdź go teraz
+    if(info.innerHTML.includes('wstrzymane')) checkZone();
+    return;
+  }
   const km=window._deliveryKmRaw;
   const zones=getDeliveryZones().slice().sort((a,b)=>a.km-b.km);
   const zone=zones.find(z=>km<=z.km);
@@ -2953,30 +2989,47 @@ async function placeOrder(){
   const cleanPhone=phone.replace(/^\+48/,'');
   if(cleanPhone.length!==9||!/^[0-9]{9}$/.test(cleanPhone)){toast('Numer telefonu musi mieć dokładnie 9 cyfr');const h=document.getElementById('phone-hint');if(h)h.style.display='block';return;}
   if(delType==='dostawa'&&!document.getElementById('addr-street').value.trim()){toast('Podaj adres dostawy');return;}
-  if(delType==='dostawa'&&window._deliveryKm===null&&document.getElementById('addr-street').value.trim()){
+  // ── Dostawa: pewne sprawdzenie tuż przed wysłaniem (04.12.2026) ──
+  // Bez policzonej odległości nie ma dostawy (wcześniej nierozpoznany adres
+  // przechodził bez sprawdzenia blokady, z awaryjną ceną 6 zł). Blokady
+  // (wstrzymanie wszystkich dostaw + zawieszone strefy) czytamy świeżo z bazy;
+  // gdy bazy nie da się odczytać, zamówienia z dostawą NIE przepuszczamy.
+  if(delType==='dostawa'){
     const info=document.getElementById('zone-info');
-    if(info&&info.innerHTML.includes('poza zasięgiem')){toast('⛔ Adres poza zasięgiem dostawy. Zadzwoń: +48 511 707 232');return;}
-    // Adres jeszcze sprawdzany (klient kliknął „Zamów” zaraz po wpisaniu) — nie przepuszczaj bez sprawdzenia strefy
     if(info&&info.innerHTML.includes('Sprawdzam adres')){toast('⏳ Chwileczkę — sprawdzamy adres dostawy. Kliknij ponownie za moment.');return;}
-  }
-  // Zawieszone strefy dostawy — świeże zapytanie do Firebase (nie localStorage),
-  // żeby nie dało się obejść zawieszenia zrobionego w panelu chwilę wcześniej.
-  // Używamy surowej odległości (_deliveryKmRaw), bo _deliveryKm bywa wyzerowane
-  // właśnie dlatego, że strefa jest zawieszona.
-  if(delType==='dostawa'&&window._deliveryKmRaw!=null){
+    if(window._deliveryKmRaw==null){toast('⛔ Nie udało się sprawdzić adresu dostawy. Popraw adres, wybierz odbiór z lokalu lub zadzwoń: 511 707 232');return;}
+    let freshPaused=false, freshZones=[];
     try{
       const db=window._firebase&&window._firebase.db;
-      const freshZonesRaw=db?(await db.ref('delivery-zones').once('value')).val():getDeliveryZones();
-      const freshZones=freshZonesRaw?(Array.isArray(freshZonesRaw)?freshZonesRaw:Object.values(freshZonesRaw)):getDeliveryZones();
-      const sortedZones=freshZones.slice().sort((a,b)=>a.km-b.km);
-      const zone=sortedZones.find(z=>window._deliveryKmRaw<=z.km);
-      if(zone&&zone.closed){
-        toast('⛔ Dostawa w dniu dzisiejszym jest ograniczona w tej strefie. Wybierz odbiór z lokalu lub zadzwoń: 511 707 232');
-        return;
-      }
+      if(!db) throw new Error('brak połączenia z bazą');
+      const snaps=await Promise.all([db.ref('delivery-paused').once('value'),db.ref('delivery-zones').once('value')]);
+      freshPaused=snaps[0].val()===true;
+      const zr=snaps[1].val();
+      freshZones=(zr?(Array.isArray(zr)?zr:Object.values(zr)):[]).filter(z=>z&&typeof z==='object'&&parseFloat(z.km)>0);
+      if(!freshZones.length) throw new Error('brak stref dostaw w bazie');
     }catch(e){
-      console.warn('[ORDER] Nie można sprawdzić statusu strefy dostawy:', e.message);
+      console.warn('[ORDER] Nie można sprawdzić dostępności dostawy:', e.message);
+      toast('⚠️ Nie udało się sprawdzić dostępności dostawy. Spróbuj ponownie za chwilę, wybierz odbiór z lokalu lub zadzwoń: 511 707 232');
+      return;
     }
+    // Wyrównaj lokalną kopię ze świeżymi danymi z bazy, żeby cena w podsumowaniu
+    // była dokładnie tą, która trafi do zamówienia
+    const dcBefore=calcDel();
+    try{
+      window._fbData=window._fbData||{};
+      window._fbData['delivery-paused']=freshPaused;
+      window._fbData['delivery-zones']=freshZones;
+      localStorage.setItem('delivery-paused',JSON.stringify(freshPaused));
+      localStorage.setItem('delivery-zones',JSON.stringify(freshZones));
+    }catch(e){}
+    refreshZoneDisplay();
+    if(freshPaused){toast('⛔ Dostawy są dziś wstrzymane. Wybierz odbiór z lokalu lub zadzwoń: 511 707 232');return;}
+    const freshZone=freshZones.slice().sort((a,b)=>parseFloat(a.km)-parseFloat(b.km)).find(z=>window._deliveryKmRaw<=parseFloat(z.km));
+    if(!freshZone){toast('⛔ Adres poza zasięgiem dostawy. Zadzwoń: +48 511 707 232');return;}
+    if(freshZone.closed){toast('⛔ Dostawa w dniu dzisiejszym jest ograniczona w tej strefie. Wybierz odbiór z lokalu lub zadzwoń: 511 707 232');return;}
+    const dcAfter=calcDel();
+    if(dcAfter===null){toast('⛔ Nie udało się ustalić kosztu dostawy. Zadzwoń: 511 707 232');return;}
+    if(dcAfter!==dcBefore){toast(`ℹ️ Koszt dostawy został zaktualizowany: ${dcAfter.toFixed(2)} zł. Sprawdź podsumowanie i kliknij ponownie.`);return;}
   }
   // Minimalna wartość zamówienia z dostawą — świeże zapytanie do Firebase (nie
   // localStorage), żeby nie dało się obejść zmiany limitu zrobionej w panelu

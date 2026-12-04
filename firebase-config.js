@@ -146,7 +146,7 @@
       // Menu real-time → aktualizuj panel TYLKO jeśli panel nie ma lokalnych danych
       // (nie nadpisuj gdy obsługa właśnie edytowała menu)
       // Śledź kiedy panel ostatnio zapisał menu lokalnie
-      var _trackKeys = ['menu','addons','params','rewards','loyalty-history','cross','customers','coupons','schedule','holidays','sms-campaign-history'];
+      var _trackKeys = ['menu','addons','params','rewards','loyalty-history','cross','customers','coupons','schedule','holidays','sms-campaign-history','delivery-zones','delivery-paused'];
       var _localWriteTs = {};
       var __origSet = localStorage.setItem.bind(localStorage);
       localStorage.setItem = function(key, value) {
@@ -245,6 +245,35 @@
         var lastWrite = _localWriteTs['sms-campaign-history'] || 0;
         if (Date.now() - lastWrite < 5000) { scheduleCatchUp('sms-campaign-history', 5000, processSmsHistory); return; }
         processSmsHistory(val);
+      });
+
+      // Strefy dostaw real-time (04.12.2026) — wcześniej panel pobierał strefy z bazy
+      // TYLKO wtedy, gdy na danym urządzeniu nie było jeszcze żadnej kopii, i potem
+      // przez cały czas pracował na własnej kopii. Zawieszenie strefy zrobione na
+      // komputerze nie docierało do tabletu (nawet po wylogowaniu), a zapis stref z
+      // urządzenia ze starą kopią nadpisywał w bazie to, co zrobiono na drugim.
+      function processDeliveryZones(val) {
+        var arr = val ? (Array.isArray(val) ? val : Object.values(val)) : [];
+        arr = arr.filter(function(z){ return z && typeof z === 'object'; });
+        if (!arr.length) return; // pusta lista w bazie — nie czyść panelu
+        var fresh = JSON.stringify(arr);
+        if (localStorage.getItem('delivery-zones') !== fresh) localStorage.setItem('delivery-zones', fresh);
+        if (typeof window.onFirebaseDeliveryZones === 'function') window.onFirebaseDeliveryZones(arr);
+      }
+      db.ref('delivery-zones').on('value', function(snap) {
+        var lastWrite = _localWriteTs['delivery-zones'] || 0;
+        if (Date.now() - lastWrite < 3000) { scheduleCatchUp('delivery-zones', 3000, processDeliveryZones); return; }
+        processDeliveryZones(snap.val());
+      });
+
+      // Przełącznik „Wstrzymaj wszystkie dostawy” (klucz delivery-paused: true/false)
+      function processDeliveryPaused(val) {
+        var p = (val === true);
+        localStorage.setItem('delivery-paused', JSON.stringify(p));
+        if (typeof window.onFirebaseDeliveryPaused === 'function') window.onFirebaseDeliveryPaused(p);
+      }
+      db.ref('delivery-paused').on('value', function(snap) {
+        processDeliveryPaused(snap.val());
       });
 
       // Harmonogram (godziny otwarcia) real-time → wcześniej wczytywany TYLKO RAZ przy
@@ -426,7 +455,12 @@
       // każdą kopię odebraną z serwera (echo), a dwa otwarte panele przerzucały się
       // starymi wersjami: ceny "skakały" przez kilka minut, a nieaktualna kopia menu
       // z tabletu potrafiła cofnąć dostępność dań i "Danie dnia".
-      var cfg_keys = ['menu-cats-order','promos','addons','params','packaging','zones','delivery-zones','geo-api-key','cross','rewards','smsapi-token','smsapi-sender','sms-tpl-accepted','sms-tpl-ready','sms-tpl-delivering','sms-tpl-rejected','emailjs-key','emailjs-service','emailjs-template','hb_login_email'];
+      // UWAGA (04.12.2026): 'delivery-zones' CELOWO NIE JEST na tej liście — ten sam
+      // powód co menu: pętla potrafiła odesłać do bazy nieaktualną kopię stref
+      // z jednego urządzenia. Strefy zapisuje wyłącznie W() w panelu
+      // (saveZonesSettings), a panel odbiera je na żywo (nasłuch wyżej).
+      // 'delivery-paused' też nie — zapis tylko przez W().
+      var cfg_keys = ['menu-cats-order','promos','addons','params','packaging','zones','geo-api-key','cross','rewards','smsapi-token','smsapi-sender','sms-tpl-accepted','sms-tpl-ready','sms-tpl-delivering','sms-tpl-rejected','emailjs-key','emailjs-service','emailjs-template','hb_login_email'];
       var last = {};
       cfg_keys.forEach(function(k) { last[k] = localStorage.getItem(k); });
 
@@ -488,6 +522,7 @@
         'rewards':     null,
         'zones':       null,
         'delivery-zones': function() { if(window.refreshZoneDisplay) window.refreshZoneDisplay(); },
+        'delivery-paused': function() { if(window.refreshZoneDisplay) window.refreshZoneDisplay(); },
         'geo-api-key': null,
         'delivery-min-order': function() { if(window.renderCartSum) window.renderCartSum(); },
         'schedule':    function() { if(window.updateClock) window.updateClock(); },
@@ -546,7 +581,9 @@
           // przełącznika, wróć do harmonogramu) — to musi się zapisać, w
           // przeciwieństwie do pozostałych kluczy, gdzie "null" zwykle oznacza
           // błąd/pustkę do zignorowania, a nie prawdziwą wartość
-          if (!val && k !== 'bistro-manual-override') { retryEmptyRead(k); return; }
+          // To samo dotyczy delivery-paused: false/null = dostawy działają (wznowienie
+          // w panelu musi dotrzeć do klienta, a nie zostać zignorowane jako „pusty odczyt”)
+          if (!val && k !== 'bistro-manual-override' && k !== 'delivery-paused') { retryEmptyRead(k); return; }
           storeKey(k, val);
           if (read_keys[k]) read_keys[k]();
         });
