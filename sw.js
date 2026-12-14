@@ -1,5 +1,5 @@
 // Hirschówka Bistro — Service Worker
-const CACHE = 'hirschowka-v4';
+const CACHE = 'hirschowka-v5';
 const ASSETS = ['/', '/index.html', '/logo-round.png', '/firebase-config.js'];
 
 self.addEventListener('install', e => {
@@ -23,6 +23,7 @@ self.addEventListener('fetch', e => {
   if (url.includes('smsapi')) return;
   if (url.includes('emailjs')) return;
   if (url.includes('/api/')) return;
+  if (url.includes('/_vercel/')) return; // statystyki odwiedzin — bez cache
 
   e.respondWith(
     fetch(e.request)

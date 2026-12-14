@@ -1000,6 +1000,9 @@ body::after{
   ]
 }
 </script>
+  <!-- Vercel Web Analytics: statystyki odwiedzin bez cookies i bez danych osobowych -->
+  <script>window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };</script>
+  <script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body>
 
@@ -1473,7 +1476,8 @@ body::after{
     <div class="sblk">
       <div class="crow"><input type="checkbox" id="c-terms"><label for="c-terms">* Akceptuję <a href="regulamin.html" target="_blank">Regulamin sprzedaży</a> i potwierdzam zapoznanie się z jego treścią.</label></div>
       <div class="crow"><input type="checkbox" id="c-privacy"><label for="c-privacy">* Zapoznałem/am się z <a href="polityka-prywatnosci.html" target="_blank">Polityką prywatności</a>.</label></div>
-      <div class="crow"><input type="checkbox" id="c-mkt"><label for="c-mkt">(opcjonalnie) Zgoda na marketing e-mail / SMS.</label></div>
+      <div class="crow"><input type="checkbox" id="c-sms"><label for="c-sms">(opcjonalnie) Chcę dostawać SMS-y z promocjami Hirschówki.</label></div>
+      <div class="crow"><input type="checkbox" id="c-mkt"><label for="c-mkt">(opcjonalnie) Chcę dostawać e-maile z promocjami Hirschówki.</label></div>
       <button class="order-btn" onclick="placeOrder()">Do kasy — <span id="checkout-total">0,00 zł</span></button>
     </div>
   </div>
@@ -3126,7 +3130,8 @@ async function placeOrder(){
   // tylko nowego (nie czekamy na wynik — rejestracja nie blokuje zamówienia)
   clientApi('customer-register',{
     name,phone,email,
-    emailMkt:document.getElementById('c-mkt')?.checked||false
+    emailMkt:document.getElementById('c-mkt')?.checked||false,
+    smsMkt:document.getElementById('c-sms')?.checked||false
   }).then(r=>{
     if(r.created) console.log('[CUST] Nowy klient zapisany do Firebase:', phone);
   }).catch(e=>console.warn('[CUST] Nie udało się zarejestrować klienta:', e.message));

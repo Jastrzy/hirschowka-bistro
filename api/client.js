@@ -189,12 +189,23 @@ const actions = {
     const phone = normPhone(body.phone);
     if (!isPhone(phone)) return { ok: false, msg: 'Nieprawidłowy numer telefonu' };
     const email = isEmail(normEmail(body.email)) ? clip(body.email, 120) : '';
-    if (await findCustomer({ phone })) return { ok: true, created: false };
+    const smsMkt = !!body.smsMkt;
+    const existing = await findCustomer({ phone });
+    if (existing) {
+      // Klient już jest w bazie — dopisujemy tylko świeżo zaznaczone zgody
+      const patch = {};
+      if (smsMkt && !existing.customer.sms) Object.assign(patch, { sms: true, smsConsentAt: new Date().toISOString(), smsConsentSrc: 'zamowienie-www' });
+      if (body.emailMkt && !existing.customer.emailMkt) Object.assign(patch, { emailMkt: true, emailConsentAt: new Date().toISOString(), emailConsentSrc: 'zamowienie-www' });
+      if (Object.keys(patch).length) await fbWrite('PATCH', 'customers/' + existing.key, patch);
+      return { ok: true, created: false };
+    }
     await fbWrite('POST', 'customers', {
       name: clip(body.name, 100) || ('Klient ' + phone),
       phone, email,
-      sms: false,
+      sms: smsMkt,
+      ...(smsMkt ? { smsConsentAt: new Date().toISOString(), smsConsentSrc: 'zamowienie-www' } : {}),
       emailMkt: !!body.emailMkt,
+      ...(body.emailMkt ? { emailConsentAt: new Date().toISOString(), emailConsentSrc: 'zamowienie-www' } : {}),
       stamps: 0, totalStamps: 0, visits: 0, spent: 0, last: '',
       registeredAt: todayPL(),
     });
@@ -227,7 +238,10 @@ const actions = {
     }
     const hit = await findCustomer(byEmail ? { email: value } : { phone: value });
     if (hit) {
-      await fbWrite('PATCH', 'customers/' + hit.key, byEmail ? { emailMkt: true } : { sms: true });
+      const at = new Date().toISOString();
+      await fbWrite('PATCH', 'customers/' + hit.key, byEmail
+        ? { emailMkt: true, emailConsentAt: at, emailConsentSrc: 'newsletter-www' }
+        : { sms: true, smsConsentAt: at, smsConsentSrc: 'newsletter-www' });
       return { ok: true, existing: true };
     }
     await fbWrite('POST', 'customers', {
@@ -236,6 +250,8 @@ const actions = {
       email: byEmail ? value : '',
       sms: !byEmail,
       emailMkt: byEmail,
+      ...(byEmail ? { emailConsentAt: new Date().toISOString(), emailConsentSrc: 'newsletter-www' }
+                  : { smsConsentAt: new Date().toISOString(), smsConsentSrc: 'newsletter-www' }),
       stamps: 0, totalStamps: 0, visits: 0, spent: 0,
       last: '', registeredAt: todayPL(),
     });

@@ -2486,7 +2486,7 @@ async function grantStampToCustomer(order){
   const phone=(order.phone||'').replace(/\s/g,'');
   let c=customers.find(x=>(x.phone||'').replace(/\s/g,'')===phone);
   if(!c){
-    c={name:order.customer||('Klient '+order.phone),phone:order.phone,email:order.email||'',sms:true,emailMkt:false,stamps:0,totalStamps:0,visits:0,spent:0,last:'',registeredAt:new Date().toISOString().slice(0,10)};
+    c={name:order.customer||('Klient '+order.phone),phone:order.phone,email:order.email||'',sms:false,emailMkt:false,stamps:0,totalStamps:0,visits:0,spent:0,last:'',registeredAt:new Date().toISOString().slice(0,10)};
     customers.push(c);
   }
   const prev=c.stamps||0;
@@ -2879,7 +2879,7 @@ async function setOrdStatus(id, newStatus){
 
     if(willGrantStamp){
       let c=customers.find(c=>c.phone.replace(/\s/g,'')===(o.phone||'').replace(/\s/g,''));
-      if(!c){c={name:o.customer||('Klient '+o.phone),phone:o.phone,email:'',sms:true,emailMkt:false,stamps:0,totalStamps:0,visits:0,last:'',registeredAt:new Date().toISOString().slice(0,10)};customers.push(c);}
+      if(!c){c={name:o.customer||('Klient '+o.phone),phone:o.phone,email:'',sms:false,emailMkt:false,stamps:0,totalStamps:0,visits:0,last:'',registeredAt:new Date().toISOString().slice(0,10)};customers.push(c);}
       const prevStamps=c.stamps||0;c.stamps=prevStamps>=9?1:prevStamps+1;c.totalStamps=(c.totalStamps||0)+1;c.visits=(c.visits||0)+1;c.last=new Date().toLocaleDateString('pl-PL');
       c.spent=(c.spent||0)+parseFloat(o.total||0);
       saveCustomers();
@@ -3679,6 +3679,11 @@ function saveCustModal(){
     sms:      document.getElementById('nc-sms').checked,
     emailMkt: document.getElementById('nc-email-mkt').checked,
   };
+  // Zgoda zaznaczona przez pracownika — zapisz datę i źródło (tylko przy włączeniu)
+  const prevC = editCustIdx >= 0 ? customers[editCustIdx] : {};
+  const nowIso = new Date().toISOString();
+  if(obj.sms && !prevC.sms){ obj.smsConsentAt = nowIso; obj.smsConsentSrc = 'pracownik'; }
+  if(obj.emailMkt && !prevC.emailMkt){ obj.emailConsentAt = nowIso; obj.emailConsentSrc = 'pracownik'; }
   if(editCustIdx >= 0){
     // Edycja — zachowaj pola których nie ma w formularzu
     customers[editCustIdx] = {
@@ -5108,7 +5113,7 @@ async function addStampByPhone(){
     // Naprawdę nowy klient — zakładamy konto
     c=isEmail
       ? {name:'Klient '+query.split('@')[0], phone:'', email:query, sms:false, emailMkt:false, stamps:0, totalStamps:0, visits:0, last:'', registeredAt:new Date().toISOString().slice(0,10)}
-      : {name:'Klient '+cleanQ, phone:cleanQ, email:'', sms:true, emailMkt:false, stamps:0, totalStamps:0, visits:0, last:'', registeredAt:new Date().toISOString().slice(0,10)};
+      : {name:'Klient '+cleanQ, phone:cleanQ, email:'', sms:false, emailMkt:false, stamps:0, totalStamps:0, visits:0, last:'', registeredAt:new Date().toISOString().slice(0,10)};
   }
 
   // Aktualizuj pieczątkę
@@ -6130,7 +6135,8 @@ function smsMktFilter(mode){
 }
 
 function smsMktApplyFilter(){
-  var custs=_toArr(S('customers')).filter(function(c){return c&&c.phone;});
+  // Kampanie marketingowe tylko do klientów ze zgodą na SMS
+  var custs=_toArr(S('customers')).filter(function(c){return c&&c.phone&&c.sms===true;});
   var filtered=[];
   if(_smsMktMode==='active'){
     filtered=custs.filter(function(c){ return smsMktDaysSinceLast(c)<=30; });
@@ -6176,7 +6182,7 @@ function smsMktRenderList(list){
       +'</label>';
   }).join('');
   listEl._smsMktList=list;
-  document.getElementById('smsmkt-count-label').textContent='Znaleziono: '+list.length+' klientów z telefonem';
+  document.getElementById('smsmkt-count-label').textContent='Znaleziono: '+list.length+' klientów ze zgodą na SMS';
   smsMktUpdateSummary();
 }
 function smsMktToggle(idx,checked){
@@ -6383,6 +6389,7 @@ async function nlAddToCustomers(key){
     email: s.type==='email' ? (s.value||'') : '',
     sms: s.type==='phone',
     emailMkt: s.type==='email',
+    ...(s.type==='phone' ? {smsConsentAt:new Date().toISOString(), smsConsentSrc:'newsletter-www'} : {emailConsentAt:new Date().toISOString(), emailConsentSrc:'newsletter-www'}),
     stamps:0, totalStamps:0, visits:0, spent:0,
     last:'', registeredAt: new Date().toISOString().slice(0,10)
   };
