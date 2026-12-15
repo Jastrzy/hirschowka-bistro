@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/opinia",
+      "destination": "/opinia.html"
+    },
+    {
       "source": "/lunchowki",
       "destination": "/lunchowki.html"
     },
