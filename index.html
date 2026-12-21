@@ -886,6 +886,18 @@ body::after{
 }
 
 /* ════ COOKIES BANNER ════ */
+/* Komunikat specjalny (np. 22.12 — zamówienia od 11:00) */
+#special-notice{position:fixed;inset:0;z-index:10000;display:none;align-items:center;justify-content:center;padding:20px;background:rgba(22,38,26,.6);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);}
+#special-notice.on{display:flex;}
+#special-notice .sn-box{background:var(--card);width:100%;max-width:440px;border-radius:var(--r3);padding:30px 26px 24px;text-align:center;box-shadow:var(--shadow-lg);border-top:5px solid var(--accent);}
+#special-notice .sn-ico{width:54px;height:54px;margin:0 auto 14px;border-radius:50%;background:var(--accent-soft);display:flex;align-items:center;justify-content:center;color:var(--accent-2);}
+#special-notice .sn-ico svg{width:28px;height:28px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;}
+#special-notice h2{font-family:var(--serif);font-weight:400;font-size:clamp(22px,5vw,26px);line-height:1.2;color:var(--ink);margin-bottom:12px;}
+#special-notice p{font-family:var(--sans);font-size:15px;line-height:1.6;color:var(--ink-2);margin-bottom:10px;}
+#special-notice p strong{color:var(--ink);}
+#special-notice .sn-btn{margin-top:10px;width:100%;min-height:48px;border:none;border-radius:999px;background:var(--brown);color:var(--paper);font-family:var(--sans);font-size:15px;font-weight:600;cursor:pointer;}
+#special-notice .sn-btn:hover{background:var(--brown2);}
+#special-notice .sn-tel{display:inline-block;margin-top:12px;font-size:14px;font-weight:600;color:var(--brown);}
 #cookie-banner{
   position:fixed;left:16px;right:16px;bottom:16px;z-index:var(--z-banner);
   max-width:760px;margin:0 auto;
@@ -1016,6 +1028,17 @@ body::after{
   <script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body>
+
+<!-- Komunikat specjalny — treść i terminy w SPECIAL_NOTICES (skrypt) -->
+<div id="special-notice" role="dialog" aria-modal="true" aria-labelledby="sn-title">
+  <div class="sn-box">
+    <div class="sn-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/></svg></div>
+    <h2 id="sn-title"></h2>
+    <div id="sn-text"></div>
+    <button type="button" class="sn-btn" onclick="closeSpecialNotice()">Rozumiem</button>
+    <a class="sn-tel" href="tel:511707232">📞 511 707 232</a>
+  </div>
+</div>
 
 <a class="skip-link" href="#main">Przejdź do treści</a>
 
@@ -1727,11 +1750,59 @@ function isBistroOpenNow(){
   return LS('bistro-open') === true && !onHoliday;
 }
 
+// ════ KOMUNIKATY SPECJALNE ════
+// Jednorazowe wstrzymanie zamówień online w podanych dniach (from–to), opcjonalnie
+// tylko do godziny `until`, z okienkiem informacyjnym przy wejściu na stronę.
+// Poza tymi terminami wszystko działa normalnie — nic nie trzeba wyłączać.
+// from/to: RRRR-MM-DD (czas na urządzeniu klienta), until: GG:MM (brak = cały dzień)
+const SPECIAL_NOTICES=[
+  {
+    id:'wigilia-szkolna-2026', from:'2026-12-22', to:'2026-12-22', until:'11:00',
+    title:'Dziś do 11:00 lokal nieczynny',
+    html:'<p>22 grudnia w godzinach <strong>7:00–11:00</strong> trwa u nas <strong>Impreza Wigilijna</strong> — lokal jest nieczynny i nie przyjmujemy zamówień online.</p><p>Zapraszamy od 11:00!<br>Odbiór zamówionych potraw świątecznych: <strong>23 grudnia</strong>.</p>',
+    closedMsg:'Dziś do 11:00 lokal nieczynny (Impreza Wigilijna). Zamówienia przyjmujemy od 11:00.',
+    tag:'Do 11:00 nieczynne — Impreza Wigilijna'
+  },
+  {
+    id:'swieta-2026', from:'2026-12-24', to:'2026-12-29',
+    title:'Wesołych Świąt!',
+    html:'<p>Od <strong>24 do 29 grudnia</strong> lokal jest nieczynny i nie przyjmujemy zamówień online.</p><p>Zapraszamy ponownie od <strong>30 grudnia</strong>.</p>',
+    closedMsg:'Od 24 do 29 grudnia lokal nieczynny. Zapraszamy ponownie od 30 grudnia!',
+    tag:'Nieczynne 24–29.12 · Wesołych Świąt'
+  }
+];
+function localDateStr(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function activeSpecialNotice(){
+  const now=new Date(), today=localDateStr(now), hm=now.getHours()*60+now.getMinutes();
+  return SPECIAL_NOTICES.find(n=>{
+    if(today<n.from||today>n.to) return false;
+    if(!n.until) return true;
+    const [h,m]=n.until.split(':').map(Number);
+    return hm<h*60+m;
+  })||null;
+}
+function showSpecialNotice(){
+  const n=activeSpecialNotice(), el=document.getElementById('special-notice');
+  if(!n||!el) return;
+  try{ if(sessionStorage.getItem('sn-seen-'+n.id)) return; }catch(e){}
+  document.getElementById('sn-title').textContent=n.title;
+  document.getElementById('sn-text').innerHTML=n.html;
+  el.classList.add('on');
+  const b=el.querySelector('.sn-btn'); if(b) setTimeout(()=>b.focus(),50);
+}
+function closeSpecialNotice(){
+  const el=document.getElementById('special-notice'), n=activeSpecialNotice();
+  if(el) el.classList.remove('on');
+  try{ if(n) sessionStorage.setItem('sn-seen-'+n.id,'1'); }catch(e){}
+}
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&document.getElementById('special-notice')?.classList.contains('on')) closeSpecialNotice(); });
+
 // Czy strona przyjmuje teraz zamówienia online. Godziny lokalu (from–to) to co innego
 // niż przyjmowanie zamówień: zamówienia kończą się o `ordersTo` (gdy brak — o `to`).
 // Ręczne zamknięcie z panelu zamyka też zamówienia; ręczne otwarcie nie wydłuża
 // zamówień poza `ordersTo` danego dnia (chyba że dzień jest w harmonogramie nieczynny).
 function isOrderingOpenNow(){
+  if(activeSpecialNotice()) return false; // komunikat specjalny — zamówienia wstrzymane
   if(!isBistroOpenNow()) return false;
   const schedule = LS('schedule');
   if(!(schedule && schedule.length>=7)) return true;
@@ -1744,6 +1815,8 @@ function isOrderingOpenNow(){
   return now.getHours()*60+now.getMinutes() < oh*60+om;
 }
 function orderingClosedMsg(){
+  const sn=activeSpecialNotice();
+  if(sn) return sn.closedMsg;
   const schedule = LS('schedule'); const now=new Date(), dow=now.getDay();
   const day = schedule && schedule.length>=7 ? schedule[dow===0?6:dow-1] : null;
   if(isBistroOpenNow() && day && !day.closed && (day.ordersTo||day.to))
@@ -1776,6 +1849,8 @@ function updateClock(){
   if(heroTag&&heroTagTxt){
     heroTag.classList.toggle('is-closed', !open);
     heroTagTxt.textContent = open ? 'Otwarte teraz · Mickiewicza 17' : (onHoliday ? 'Przerwa urlopowa' : 'Teraz zamknięte · Mickiewicza 17');
+    const sn=activeSpecialNotice();
+    if(sn){ heroTag.classList.add('is-closed'); heroTagTxt.textContent=sn.tag+' · Mickiewicza 17'; }
   }
 
   // Zaktualizuj listę godzin prawdziwym harmonogramem (Pon-Pt reprezentowane godzinami
@@ -1795,6 +1870,7 @@ function updateClock(){
   else if(dow===0&&rows[2])rows[2].classList.add('today');
 }
 setInterval(updateClock,1000);updateClock();
+if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',showSpecialNotice); else showSpecialNotice();
 
 // ════ INIT ════
 function init(){
@@ -2156,7 +2232,7 @@ function openProductItem(item,opts){
   const ph=document.getElementById('sp-photo');
   if(item.photo){ph.src=item.photo;ph.alt=dishAlt(item).replace(/&quot;/g,'"');ph.style.display='block';}else{ph.removeAttribute('src');ph.style.display='none';}
   const cl=document.getElementById('sp-closed');
-  cl.textContent=(typeof isOrderingOpenNow==='function'&&!isOrderingOpenNow())?'Teraz nie przyjmujemy zamówień online. Możesz dodać danie do koszyka — zamówienie złożysz w godzinach otwarcia.':'';
+  cl.textContent=(typeof isOrderingOpenNow==='function'&&!isOrderingOpenNow())?(activeSpecialNotice()?activeSpecialNotice().closedMsg+' Możesz już dodać danie do koszyka.':'Teraz nie przyjmujemy zamówień online. Możesz dodać danie do koszyka — zamówienie złożysz w godzinach otwarcia.'):'';
   const de=document.getElementById('sp-desc');if(item.desc){de.textContent=item.desc;de.style.display='block';}else de.style.display='none';
   const sz=document.getElementById('sp-sizes');
   if(curSizes.length>=1){sz.innerHTML=`<div style="padding:12px 22px;border-bottom:1px solid rgba(59,37,18,.08);"><div style="font-size:11px;font-weight:700;color:var(--muted2);margin-bottom:8px;text-transform:uppercase;letter-spacing:.5px;">Wariant</div><div style="display:flex;gap:8px;flex-wrap:wrap;">${curSizes.map((s,i)=>`<button onclick="selSz(${i})" id="sz-${i}" style="flex:1;min-width:80px;padding:10px;border-radius:var(--r);border:2px solid ${i===0?'var(--brown)':'rgba(59,37,18,.15)'};background:${i===0?'rgba(59,37,18,.05)':'transparent'};color:${i===0?'var(--brown)':'var(--muted)'};font-size:13px;font-weight:700;cursor:pointer;font-family:var(--sans);">${s.n||'Standard'}<br><span style="font-size:11px;">${(item.price+s.p).toFixed(2)} zł</span></button>`).join('')}</div></div>`;}else sz.innerHTML='';
